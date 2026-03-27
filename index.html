@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>レシピ比率管理</title>
+
+<style>
+body { font-family: -apple-system; margin:0; background:#f5f5f5; }
+.container { padding:16px; max-width:600px; margin:auto; }
+h1,h2 { margin:0 0 10px; }
+input, select, button, textarea {
+  width:100%; padding:10px; margin:5px 0;
+  border-radius:8px; border:1px solid #ccc;
+}
+button { background:#2563eb; color:white; font-weight:bold; }
+.card { background:white; padding:12px; margin:10px 0; border-radius:12px; }
+.hidden { display:none; }
+.recipe { padding:10px; border-bottom:1px solid #eee; }
+.category { font-weight:bold; cursor:pointer; padding:10px; background:#eee; }
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<!-- 一覧 -->
+<div id="list">
+<h1>レシピ比率管理</h1>
+<input id="search" placeholder="レシピ名で検索">
+<button onclick="openCreate()">新規作成</button>
+<div id="listArea"></div>
+</div>
+
+<!-- 作成 -->
+<div id="edit" class="hidden">
+<button onclick="back()">戻る</button>
+<h2>レシピ作成</h2>
+
+<select id="category"></select>
+<input id="newCat" placeholder="新しいカテゴリ" class="hidden">
+
+<input id="name" placeholder="レシピ名">
+
+<div id="ingredients"></div>
+<button onclick="addIng()">＋材料追加</button>
+
+<textarea id="comment" placeholder="コメント"></textarea>
+
+<button onclick="save()">保存</button>
+</div>
+
+<!-- 詳細 -->
+<div id="detail" class="hidden">
+<button onclick="back()">戻る</button>
+<h2 id="dname"></h2>
+<div id="dcat"></div>
+<div id="dcomment"></div>
+
+<select id="base"></select>
+<input id="newAmount" type="number" step="0.1">
+
+<div id="result"></div>
+
+<button onclick="edit()">編集</button>
+</div>
+
+</div>
+
+<script>
+let categories = JSON.parse(localStorage.getItem("cat") || '["コーヒー","麹","ドレッシング","タレ"]');
+let recipes = JSON.parse(localStorage.getItem("rec") || "[]");
+
+let current = null;
+
+// 初期表示
+render();
+
+function saveStorage(){
+ localStorage.setItem("cat", JSON.stringify(categories));
+ localStorage.setItem("rec", JSON.stringify(recipes));
+}
+
+// 一覧
+function render(){
+ document.getElementById("list").classList.remove("hidden");
+ document.getElementById("edit").classList.add("hidden");
+ document.getElementById("detail").classList.add("hidden");
+
+ let area = document.getElementById("listArea");
+ area.innerHTML="";
+
+ categories.forEach(cat=>{
+   let div=document.createElement("div");
+   div.className="card";
+   div.innerHTML=`<div class="category">${cat}</div>`;
+   recipes.filter(r=>r.category===cat).forEach(r=>{
+     let item=document.createElement("div");
+     item.className="recipe";
+     item.textContent=r.name;
+     item.onclick=()=>openDetail(r.id);
+     item.oncontextmenu=()=>{ if(confirm("削除しますか？")) deleteRecipe(r.id); return false;}
+     div.appendChild(item);
+   });
+   area.appendChild(div);
+ });
+}
+
+// 作成画面
+function openCreate(){
+ current=null;
+ document.getElementById("list").classList.add("hidden");
+ document.getElementById("edit").classList.remove("hidden");
+
+ let sel=document.getElementById("category");
+ sel.innerHTML="";
+ categories.forEach(c=>{
+   let o=document.createElement("option");
+   o.value=c; o.textContent=c;
+   sel.appendChild(o);
+ });
+ let o=document.createElement("option");
+ o.value="new"; o.textContent="＋新しいカテゴリ";
+ sel.appendChild(o);
+
+ sel.onchange=()=> {
+   document.getElementById("newCat").classList.toggle("hidden", sel.value!=="new");
+ }
+
+ document.getElementById("ingredients").innerHTML="";
+ addIng(); addIng();
+}
+
+// 材料追加
+function addIng(){
+ let div=document.createElement("div");
+ div.innerHTML=`
+ <input placeholder="材料名">
+ <input type="number" placeholder="分量">
+ <select><option>g</option><option>ml</option></select>
+ <button onclick="this.parentElement.remove()">削除</button>
+ `;
+ document.getElementById("ingredients").appendChild(div);
+}
+
+// 保存
+function save(){
+ let cat=document.getElementById("category").value;
+ if(cat==="new"){
+   cat=document.getElementById("newCat").value;
+   if(!cat) return alert("カテゴリ入力");
+   categories.push(cat);
+ }
+
+ let name=document.getElementById("name").value;
+ if(!name) return alert("名前入力");
+
+ let ings=[];
+ document.querySelectorAll("#ingredients div").forEach(d=>{
+   let i=d.querySelectorAll("input,select");
+   if(!i[0].value || i[1].value<=0) return;
+   ings.push({
+     id:Math.random(),
+     name:i[0].value,
+     amount:Number(i[1].value),
+     unit:i[2].value
+   });
+ });
+
+ if(ings.length<2) return alert("材料2個以上");
+
+ let r={id:Date.now(),category:cat,name,comment:comment.value,ingredients:ings};
+ recipes.push(r);
+
+ saveStorage();
+ render();
+}
+
+// 詳細
+function openDetail(id){
+ current=recipes.find(r=>r.id===id);
+ document.getElementById("list").classList.add("hidden");
+ document.getElementById("detail").classList.remove("hidden");
+
+ dname.textContent=current.name;
+ dcat.textContent=current.category;
+ dcomment.textContent=current.comment||"";
+
+ base.innerHTML="";
+ current.ingredients.forEach(i=>{
+   let o=document.createElement("option");
+   o.value=i.id; o.textContent=i.name;
+   base.appendChild(o);
+ });
+
+ base.onchange=calc;
+ newAmount.oninput=calc;
+
+ newAmount.value=current.ingredients[0].amount;
+ calc();
+}
+
+// 計算
+function calc(){
+ let b=current.ingredients.find(i=>i.id==base.value);
+ let val=Number(newAmount.value);
+ if(val<=0) return;
+
+ let ratio=val/b.amount;
+ result.innerHTML="";
+
+ current.ingredients.forEach(i=>{
+   let n=(i.amount*ratio).toFixed(1);
+   result.innerHTML+=`${i.name}: ${i.amount}${i.unit} → ${n}${i.unit}<br>`;
+ });
+}
+
+// 削除
+function deleteRecipe(id){
+ recipes=recipes.filter(r=>r.id!==id);
+ saveStorage();
+ render();
+}
+
+// 戻る
+function back(){ render(); }
+
+// 編集（簡易）
+function edit(){ openCreate(); }
+</script>
+
+</body>
+</html>
